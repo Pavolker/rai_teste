@@ -5,10 +5,24 @@ const app = express();
 const port = process.env.PORT || 3001;
 const dbUrl = process.env.DATABASE_URL;
 
+const buildFromPgEnv = () => {
+  const host = process.env.PGHOST;
+  const user = process.env.PGUSER;
+  const password = process.env.PGPASSWORD;
+  const database = process.env.PGDATABASE;
+  const port = process.env.PGPORT || '5432';
+  if (!host || !user || !password || !database) return null;
+  const encUser = encodeURIComponent(user);
+  const encPass = encodeURIComponent(password);
+  return `postgresql://${encUser}:${encPass}@${host}:${port}/${database}`;
+};
+
+const effectiveDbUrl = dbUrl || buildFromPgEnv();
+
 const { Pool } = pg;
 const pool = new Pool({
-  connectionString: dbUrl,
-  ssl: dbUrl && !dbUrl.includes('localhost') ? { rejectUnauthorized: false } : false
+  connectionString: effectiveDbUrl,
+  ssl: effectiveDbUrl && !effectiveDbUrl.includes('localhost') ? { rejectUnauthorized: false } : false
 });
 
 const parseDbUrl = (url) => {
@@ -29,13 +43,20 @@ const parseDbUrl = (url) => {
 app.get('/health', (req, res) => {
   res.json({
     ok: true,
-    dbUrlPresent: !!dbUrl,
-    dbInfo: parseDbUrl(dbUrl)
+    dbUrlPresent: !!effectiveDbUrl,
+    dbInfo: parseDbUrl(effectiveDbUrl),
+    pgEnvPresent: {
+      PGHOST: !!process.env.PGHOST,
+      PGUSER: !!process.env.PGUSER,
+      PGPASSWORD: !!process.env.PGPASSWORD,
+      PGDATABASE: !!process.env.PGDATABASE,
+      PGPORT: !!process.env.PGPORT
+    }
   });
 });
 
 app.get('/db', async (req, res) => {
-  if (!dbUrl) {
+  if (!effectiveDbUrl) {
     return res.status(500).json({ ok: false, error: 'DATABASE_URL missing' });
   }
   try {
